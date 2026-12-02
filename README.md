@@ -33,6 +33,10 @@ pio device monitor -e m5stack-sticks3-n64
 
 スティックのX/Y生値は液晶・Web・シリアルで確認できます。HIDキーボードでは方向に変換し、最大6キーを同時送信します。M5StickS3と有線N64コントローラーで14ボタンとスティックの表示、Coin Trailの操作を実機確認しました。USB・BLE両方でA・B・Z・Cボタン4方向を順に押した入力結果は `xzdikjl` でした。 [N64実機検証記録](docs/n64-implementation-plan.md)
 
+### USBゲームパッド試作版
+
+アナログスティックの倒し具合をUSBで送るには、`pio run -e m5stack-sticks3-n64-gamepad -t upload` で試作版を書き込みます。Macでは `N64 Joybus Gamepad` として認識され、上下左右の浅い傾きと深い傾き、十字キーとスティックの同時操作、10ボタンの押下・解放を確認しました。iPhoneのDeltaでの認識と割り当ては未確認です。 [Macでの実測値](docs/n64-implementation-plan.md#macでのusb実機確認結果)
+
 N64応答のデコードとHID同期の回帰テストはホスト上で実行できます。
 
 ```sh

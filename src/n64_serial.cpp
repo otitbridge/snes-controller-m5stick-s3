@@ -1,8 +1,14 @@
 #include <Arduino.h>
 #include <M5Unified.h>
 #include "web_monitor.h"
+#ifdef N64_USB_GAMEPAD
+#include <USB.h>
+#include <USBHIDGamepad.h>
+#include <tusb.h>
+#else
 #include "usb_keyboard.h"
 #include "ble_keyboard.h"
+#endif
 #include "esp_rom_gpio.h"
 #include "soc/gpio_sig_map.h"
 #include "joybus_decode.h"
@@ -48,6 +54,21 @@ void drawMonitor(unsigned buttons, int x, int y, bool connected) {
   if (canvasReady) canvas.pushSprite(0,0);
 }
 
+#ifdef N64_USB_GAMEPAD
+USBHIDGamepad gamepad;
+void sendGamepad(unsigned mask, int x, int y) {
+  if (!tud_mounted() || tud_suspended() || !tud_hid_ready()) return;
+  int dx = !!(mask & 1) - !!(mask & 2);
+  int dy = !!(mask & 4) - !!(mask & 8);
+  static constexpr uint8_t hats[3][3] = {
+    {HAT_UP_LEFT,HAT_UP,HAT_UP_RIGHT}, {HAT_LEFT,HAT_CENTER,HAT_RIGHT},
+    {HAT_DOWN_LEFT,HAT_DOWN,HAT_DOWN_RIGHT}
+  };
+  // HID Y grows downwards. Its signed range is -127..127.
+  gamepad.send(std::max(-127, x), -std::max(-127, y), 0,0,0,0,
+               hats[dy+1][dx+1], mask >> 4);
+}
+#else
 int axisDirection(int value, int previous) {
   if (value >= 24) return 1;
   if (value <= -24) return -1;
@@ -55,6 +76,8 @@ int axisDirection(int value, int previous) {
   if (previous < 0 && value < -16) return -1;
   return 0;
 }
+
+#endif
 
 void updateOutputs(bool valid, const uint8_t data[4]) {
   static uint8_t failures;
@@ -64,6 +87,9 @@ void updateOutputs(bool valid, const uint8_t data[4]) {
   static uint32_t last;
   if (valid) failures = 0;
   else if (failures < 3) ++failures;
+#ifdef N64_USB_GAMEPAD
+  if (!valid && failures < 3) return;
+#else
   static int horizontal, vertical;
   static uint16_t hidButtons;
   if (!valid && failures < 3) {
@@ -71,8 +97,12 @@ void updateOutputs(bool valid, const uint8_t data[4]) {
     BleKeyboard::update(hidButtons);
     return;
   }
+#endif
   unsigned mask = valid ? data[0] | ((data[1] & 63) << 8) : 0;
   int sx = valid ? (int8_t)data[2] : 0, sy = valid ? (int8_t)data[3] : 0;
+#ifdef N64_USB_GAMEPAD
+  sendGamepad(mask,sx,sy);
+#else
   horizontal = axisDirection(sx,horizontal);
   vertical = axisDirection(sy,vertical);
   hidButtons = mask;
@@ -82,6 +112,7 @@ void updateOutputs(bool valid, const uint8_t data[4]) {
   if (vertical > 0) hidButtons |= 8;
   UsbKeyboard::update(hidButtons);
   BleKeyboard::update(hidButtons);
+#endif
   if (valid == connected && mask == buttons &&
       ((sx == x && sy == y) || millis()-last < 33)) return;
   connected = valid;
@@ -107,7 +138,13 @@ const char *readController(uint8_t data[4]) {
 }
 
 void setup() {
+#ifdef N64_USB_GAMEPAD
+  USB.productName("N64 Joybus Gamepad");
+  gamepad.begin();
+  USB.begin();
+#else
   UsbKeyboard::begin();
+#endif
   Serial.begin(115200);
   auto config = M5.config();
   config.output_power = false;
@@ -118,7 +155,9 @@ void setup() {
   canvas.setColorDepth(16);
   canvasReady = canvas.createSprite(240,135) != nullptr;
   webReady = WebMonitor::begin(0);
+#ifndef N64_USB_GAMEPAD
   BleKeyboard::begin(M5.Power.getBatteryLevel());
+#endif
   drawMonitor(0,0,0,false);
   Serial.printf("LCD %dx%d, Wi-Fi %s\n",M5.Display.width(),M5.Display.height(),webReady ? "N64-Monitor" : "failed");
   rmt_config_t tx = RMT_DEFAULT_CONFIG_TX(dataPin, txChannel);
@@ -147,6 +186,7 @@ void setup() {
 
 void loop() {
   M5.update();
+#ifndef N64_USB_GAMEPAD
   static bool resetHandled;
   if (!M5.BtnB.isPressed()) resetHandled = false;
   if (!resetHandled && M5.BtnB.pressedFor(3000)) {
@@ -158,6 +198,7 @@ void loop() {
     BleKeyboard::setBatteryLevel(M5.Power.getBatteryLevel());
     batteryTime = millis();
   }
+#endif
   static unsigned good, missing, malformed;
   static uint32_t lastLog;
   static bool validBefore;
@@ -180,7 +221,11 @@ void loop() {
       for (int i = 0; i < 14; ++i)
         if (buttons & (1U << i)) Serial.printf(" %s", names[i]);
     }
+#ifdef N64_USB_GAMEPAD
+    Serial.println();
+#else
     Serial.printf(" BLE=%s\n",BleKeyboard::statusText(BleKeyboard::status()));
+#endif
     lastLog = millis();
   }
   memcpy(previous, data, sizeof(data));
