@@ -1,6 +1,10 @@
 #include "web_monitor.h"
+#ifdef N64_MONITOR
+#include "n64_page.h"
+#else
 #include "web_page.h"
 #include "game_page.h"
+#endif
 #include <WebServer.h>
 #include <WebSocketsServer.h>
 #include <WiFi.h>
@@ -13,6 +17,10 @@ namespace {
 struct State {
   uint32_t sequence;
   uint16_t buttons;
+#ifdef N64_MONITOR
+  int8_t x, y;
+  bool connected;
+#endif
 };
 State latest = {};
 portMUX_TYPE stateLock = portMUX_INITIALIZER_UNLOCKED;
@@ -29,9 +37,16 @@ State snapshot() {
 }
 
 void sendState(const State& state, int client = -1) {
+#ifdef N64_MONITOR
+  char message[100];
+  snprintf(message, sizeof(message), "{\"seq\":%lu,\"mask\":%u,\"x\":%d,\"y\":%d,\"connected\":%s}",
+           static_cast<unsigned long>(state.sequence), state.buttons, state.x, state.y,
+           state.connected ? "true" : "false");
+#else
   char message[64];
   snprintf(message, sizeof(message), "{\"seq\":%lu,\"mask\":%u}",
            static_cast<unsigned long>(state.sequence), state.buttons);
+#endif
   if (client < 0) {
     sockets.broadcastTXT(message);
   } else {
@@ -47,10 +62,12 @@ void networkTask(void*) {
     http.send_P(200, "text/html; charset=utf-8", kWebPage);
   });
   http.onNotFound([] { http.send(404, "text/plain", "Not found"); });
+#ifndef N64_MONITOR
   http.on("/game", HTTP_GET, [] {
     http.sendHeader("Cache-Control", "no-store");
     http.send_P(200, "text/html; charset=utf-8", kGamePage);
   });
+#endif
   sockets.onEvent([](uint8_t client, WStype_t type, uint8_t*, size_t) {
     if (type == WStype_CONNECTED) {
       sendState(snapshot(), client);
@@ -102,10 +119,19 @@ bool begin(uint16_t initialButtons) {
   return true;
 }
 
+#ifdef N64_MONITOR
+void publish(uint16_t buttons, int8_t x, int8_t y, bool connected) {
+#else
 void publish(uint16_t buttons) {
+#endif
   if (!running) return;
   portENTER_CRITICAL(&stateLock);
   latest.buttons = buttons;
+#ifdef N64_MONITOR
+  latest.x = x;
+  latest.y = y;
+  latest.connected = connected;
+#endif
   ++latest.sequence;
   const State state = latest;
   portEXIT_CRITICAL(&stateLock);

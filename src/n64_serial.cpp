@@ -1,5 +1,6 @@
 #include <Arduino.h>
-#include <Wire.h>
+#include <M5Unified.h>
+#include "web_monitor.h"
 #include "esp_rom_gpio.h"
 #include "soc/gpio_sig_map.h"
 #include "joybus_decode.h"
@@ -11,18 +12,60 @@ constexpr rmt_channel_t rxChannel = RMT_CHANNEL_4;
 RingbufHandle_t frames;
 rmt_item32_t pollCommand[9];
 
-bool enablePower() {
-  // StickS3 internal I2C: M5PM1 PWR_CFG bit 2 supplies 3V3_L2.
-  constexpr uint8_t address = 0x6e;
-  if (!Wire.begin(47, 48, 100000)) return false;
-  Wire.beginTransmission(address);
-  Wire.write(0x06);
-  if (Wire.endTransmission(false) || Wire.requestFrom(address, size_t(1)) != 1) return false;
-  uint8_t config = Wire.read();
-  Wire.beginTransmission(address);
-  Wire.write(0x06);
-  Wire.write(config | 4);
-  return Wire.endTransmission() == 0;
+M5Canvas canvas(&M5.Display);
+bool canvasReady, webReady;
+
+void drawMonitor(unsigned buttons, int x, int y, bool connected) {
+  lgfx::LGFXBase &lcd = canvasReady ? static_cast<lgfx::LGFXBase&>(canvas) : M5.Display;
+  lcd.fillScreen(TFT_BLACK);
+  lcd.setTextColor(TFT_WHITE);
+  lcd.setTextDatum(lgfx::textdatum::top_left);
+  lcd.drawString(webReady ? "N64-Monitor  192.168.4.1" : "N64  Wi-Fi unavailable", 3, 1);
+  struct Key { const char *label; int x, y; };
+  static constexpr Key keys[] = {
+    {">",52,59},{"<",20,59},{"v",36,75},{"^",36,43},{"START",108,47},{"Z",84,24},
+    {"B",168,84},{"A",188,100},{"C>",219,55},{"C<",185,55},{"Cv",202,72},{"C^",202,38},
+    {"R",204,20},{"L",36,20}
+  };
+  lcd.setTextDatum(lgfx::textdatum::middle_center);
+  for (unsigned i = 0; i < 14; ++i) {
+    const auto &k = keys[i];
+    int width = i == 4 ? 38 : 18;
+    lcd.fillRoundRect(k.x-width/2,k.y-7,width,14,3,buttons & (1U<<i) ? TFT_DARKGREEN : TFT_DARKGREY);
+    lcd.drawString(k.label,k.x,k.y);
+  }
+  lcd.drawCircle(110,91,22,TFT_LIGHTGREY);
+  lcd.drawFastHLine(89,91,43,TFT_DARKGREY);
+  lcd.drawFastVLine(110,70,43,TFT_DARKGREY);
+  float scale = 22.0f / fmaxf(80.0f,hypotf(x,y));
+  if (connected) lcd.fillCircle(110+lroundf(x*scale),91-lroundf(y*scale),3,TFT_GREEN);
+  lcd.setTextDatum(lgfx::textdatum::top_left);
+  lcd.setCursor(4,119);
+  if (connected) lcd.printf("X %d   Y %d",x,y);
+  else lcd.print("Controller: no response");
+  if (canvasReady) canvas.pushSprite(0,0);
+}
+
+void updateMonitor(bool valid, const uint8_t data[4]) {
+  static uint8_t failures;
+  static bool connected;
+  static unsigned buttons;
+  static int x,y;
+  static uint32_t last;
+  if (valid) failures = 0;
+  else if (failures < 3) ++failures;
+  if (!valid && failures < 3) return;
+  unsigned mask = valid ? data[0] | ((data[1] & 63) << 8) : 0;
+  int sx = valid ? (int8_t)data[2] : 0, sy = valid ? (int8_t)data[3] : 0;
+  if (valid == connected && mask == buttons &&
+      ((sx == x && sy == y) || millis()-last < 33)) return;
+  connected = valid;
+  buttons = mask;
+  x = sx;
+  y = sy;
+  last = millis();
+  WebMonitor::publish(mask,x,y,connected);
+  drawMonitor(mask,x,y,connected);
 }
 
 const char *readController(uint8_t data[4]) {
@@ -40,10 +83,17 @@ const char *readController(uint8_t data[4]) {
 
 void setup() {
   Serial.begin(115200);
-  while (!enablePower()) {
-    Serial.println("M5PM1 power setup failed");
-    delay(1000);
-  }
+  auto config = M5.config();
+  config.output_power = false;
+  config.internal_mic = config.internal_spk = false;
+  M5.begin(config);
+  M5.Power.M5pm1.setLDOOutput(true);
+  M5.Display.setRotation(1);
+  canvas.setColorDepth(16);
+  canvasReady = canvas.createSprite(240,135) != nullptr;
+  webReady = WebMonitor::begin(0);
+  drawMonitor(0,0,0,false);
+  Serial.printf("LCD %dx%d, Wi-Fi %s\n",M5.Display.width(),M5.Display.height(),webReady ? "N64-Monitor" : "failed");
   rmt_config_t tx = RMT_DEFAULT_CONFIG_TX(dataPin, txChannel);
   tx.clk_div = 8; // 10 MHz, identical pulse units to the IDF probe.
   tx.tx_config.idle_level = RMT_IDLE_LEVEL_HIGH;
@@ -76,6 +126,7 @@ void loop() {
   uint8_t data[4] = {};
   const char *error = readController(data);
   bool valid = !error;
+  updateMonitor(valid, data);
   if (valid) ++good;
   else if (!strcmp(error,"no_reply") || !strcmp(error,"timeout")) ++missing;
   else ++malformed;
