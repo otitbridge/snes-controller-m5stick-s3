@@ -1,3 +1,4 @@
+#include "../../../include/joybus_decode.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -40,30 +41,6 @@ static bool received(rmt_channel_handle_t channel, const rmt_rx_done_event_data_
     BaseType_t wake = pdFALSE;
     xQueueSendFromISR((QueueHandle_t)context, &event->num_symbols, &wake);
     return wake == pdTRUE;
-}
-
-static const char *decode(const rmt_symbol_word_t *symbols, size_t count, uint8_t data[4])
-{
-    // The receiver can start on an idle-high half-symbol. Count low pulses
-    // so that the idle prefix and the driver's EOF marker do not shift bits.
-    size_t pulses = 0;
-    for (size_t i = 0; i < count; ++i) {
-        for (int half = 0; half < 2; ++half) {
-            unsigned duration = half ? symbols[i].duration1 : symbols[i].duration0;
-            bool high = half ? symbols[i].level1 : symbols[i].level0;
-            if (duration == 0 || high) continue;
-            bool one = duration < 20;
-            if (duration < 4 || duration > 40) return "waveform";
-            if (pulses < 8 && one != (pulses == 7)) return "echo";
-            if (pulses >= 9 && pulses < 41) {
-                size_t byte = (pulses - 9) / 8;
-                data[byte] = (data[byte] << 1) | one;
-            }
-            ++pulses;
-        }
-    }
-    if (pulses <= 9) return "no_reply";
-    return pulses == 42 ? NULL : "length";
 }
 
 void app_main(void)
@@ -113,7 +90,7 @@ void app_main(void)
         ESP_ERROR_CHECK(rmt_tx_wait_all_done(tx, 10));
         const char *error;
         if (xQueueReceive(done, &count, pdMS_TO_TICKS(10))) {
-            error = decode(raw, count, data);
+            error = joybus_decode(raw, count, data);
         } else {
             error = "timeout";
             ESP_ERROR_CHECK(rmt_disable(rx));
