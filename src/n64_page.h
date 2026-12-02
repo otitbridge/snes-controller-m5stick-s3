@@ -13,7 +13,7 @@ text{fill:#fff;text-anchor:middle;dominant-baseline:central;font:bold 9px system
 <svg viewBox="0 0 240 112" aria-label="ボタンとスティックの位置">
 <circle cx="110" cy="80" r="23" fill="none" stroke="#8a99aa"/>
 <path d="M87 80h46 M110 57v46" stroke="#526276"/><circle id="axis" visibility="hidden" cx="110" cy="80" r="3"/>
-</svg><p id="values"></p><p id="pressed"></p><script>
+</svg><p><a href="/game" style="color:#8fc5ff">Coin Trailで遊ぶ</a></p><p id="values"></p><p id="pressed"></p><script>
 const layout=[['→',52,48],['←',20,48],['↓',36,64],['↑',36,32],
  ['START',108,36],['Z',84,13],['B',168,73],['A',188,89],
  ['C→',219,44],['C←',185,44],['C↓',202,61],['C↑',202,27],['R',204,9],['L',36,9]];

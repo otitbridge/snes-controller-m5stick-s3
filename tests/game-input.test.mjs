@@ -34,7 +34,7 @@ function game() {
     globalThis.state=()=>({started,paused,remote,keyboard,jumpBuffer,score});
     globalThis.setScore=value=>{score=value;};`), context);
   let seq = 0;
-  const remote = mask => sockets.at(-1).onmessage({ data: JSON.stringify({ mask, seq: seq++ }) });
+  const remote = (mask,extra={}) => sockets.at(-1).onmessage({ data: JSON.stringify({ mask, seq: seq++, ...extra }) });
   remote(0); // Initial snapshot synchronizes state without firing button actions.
   const key = (type, code = 'Enter', repeat = false) => handlers[type]({
     code, repeat, target: { closest: () => null }, preventDefault() {},
@@ -117,6 +117,23 @@ test('movement, jump and SELECT reset remain available', () => {
   assert.equal(g.state().keyboard, 0);
   g.setScore(5); g.remote(4);
   assert.equal(g.state().score, 0);
+});
+
+test('N64 mappings, stick hysteresis and controller reconnect', () => {
+  const g=game();
+  const send=(mask,x=0,connected=true)=>g.remote(mask,{type:'n64',x,connected});
+  g.play();
+  send(0x2021); // R shoulder is ignored, Z and D-right are active.
+  assert.equal(g.state().remote,130);
+  send(2); assert.equal(g.state().remote,64);
+  for(const x of [-24,-20]){send(0,x);assert.equal(g.state().remote,64);}
+  send(0,-16); assert.equal(g.state().remote,0);
+  send(0,30); assert.equal(g.state().remote,128);
+  send(0x80); assert.ok(g.state().jumpBuffer>0);
+  send(0); send(0x40); assert.ok(g.state().jumpBuffer>0);
+  send(0,0,false); assert.equal(g.state().remote,0);
+  send(16); assert.equal(g.state().paused,false);
+  send(0); send(16); assert.equal(g.state().paused,true);
 });
 
 console.log(`${passed} input regression tests passed.`);

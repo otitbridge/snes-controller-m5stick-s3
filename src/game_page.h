@@ -3,7 +3,7 @@
 
 static const char kGamePage[] PROGMEM = R"HTML(<!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Coin Trail · SNES</title><style>
+<title>Coin Trail</title><style>
 :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#101a28;color:#edf4ff}*{box-sizing:border-box}
 body{margin:0;padding:20px 12px}main{max-width:960px;margin:auto}header,.toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 h1{margin:0;font-size:28px}a{color:#a8e7ff}p{line-height:1.7;color:#b8c9da}.screen{position:relative;margin:20px 0;border:2px solid #3b5166;border-radius:14px;overflow:hidden;background:#81d8f4}
@@ -16,10 +16,10 @@ canvas{display:block;width:100%;height:auto;image-rendering:pixelated}#overlay{p
 <div class="toolbar"><span id="score" role="status">COINS 0</span><span id="connection">コントローラー接続中…</span></div>
 <div class="screen"><canvas id="game" width="960" height="480" aria-label="横スクロールアクションゲーム"></canvas><div id="overlay">「プレイ・音を有効にする」を押して開始</div></div>
 <div class="toolbar"><div><button id="play">プレイ・音を有効にする</button> <button id="reset">最初から</button></div><button id="sound" aria-pressed="false">音：ON</button></div>
-<p class="help">SNES：十字キー左右＝移動 / B・A＝ジャンプ / Y＝ダッシュ / START＝一時停止 / SELECT＝最初から<br>
+<p class="help"><span id="controls">コントローラー接続待ち</span><br>
 キーボード：← →＝移動 / Space・Z＝ジャンプ / Shift＝ダッシュ / Enter＝一時停止<br>
 穴に落ちると近くの足場から再開します。敵やゴール旗はありません。コインを集めながら何周でも遊べます。</p>
-<p class="help">音はこの端末のスピーカーから鳴ります。各端末のゲーム進行は独立し、同じSNES入力を受け取ります。</p>
+<p class="help">音はこの端末のスピーカーから鳴ります。各端末のゲーム進行は独立し、同じコントローラー入力を受け取ります。</p>
 <script>
 (() => {
 'use strict';
@@ -154,15 +154,42 @@ window.addEventListener('keydown',event=>{
 window.addEventListener('keyup',event=>{if(event.code in keyMap){event.preventDefault();held.delete(event.code);syncKeys();}});
 window.addEventListener('blur',()=>{held.clear();control(0,false);});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){held.clear();control(0,false);paused=started;jumpBuffer=0;}lastFrame=0;});
-function offline(){connected=false;control(0,true);jumpBuffer=0;connection.classList.remove('live');connection.textContent='切断 · 自動再接続中';}
+let stickDirection=0;
+function n64Controls(mask,x){
+  // Engage at 24, release at 16 to avoid chatter near the threshold.
+  if(x>=24)stickDirection=RIGHT;
+  else if(x<=-24)stickDirection=LEFT;
+  else if((stickDirection===RIGHT&&x<=16)||(stickDirection===LEFT&&x>=-16))stickDirection=0;
+  let actions=stickDirection;
+  if(mask&1)actions|=RIGHT;
+  if(mask&2)actions|=LEFT;
+  if(mask&0xc0)actions|=JUMP;
+  if(mask&0x20)actions|=RUN;
+  if(mask&0x10)actions|=START;
+  return actions;
+}
+function offline(){stickDirection=0;connected=false;control(0,true);jumpBuffer=0;connection.classList.remove('live');connection.textContent='切断 · 自動再接続中';}
 function connect(){
   clearTimeout(retry);seq=null;const current=new WebSocket('ws://'+location.hostname+':81/');socket=current;received=Date.now();
   current.onmessage=event=>{
     if(socket!==current)return;let data;try{data=JSON.parse(event.data);}catch{return;}
-    if(!Number.isInteger(data.mask)||data.mask<0||data.mask>4095||!Number.isInteger(data.seq)||data.seq<0||data.seq>4294967295)return;
-    received=Date.now();const initial=seq===null,delta=initial?1:(data.seq-seq)>>>0;
-    if(delta>0&&delta<2147483648){seq=data.seq;if(initial){remote=data.mask;jumpBuffer=0;}else control(data.mask,true);}
-    connected=true;connection.classList.add('live');connection.textContent='SNES 接続済み';
+    const n64=data.type==='n64';
+    if(!Number.isInteger(data.mask)||data.mask<0||data.mask>(n64?16383:4095)||
+       !Number.isInteger(data.seq)||data.seq<0||data.seq>4294967295)return;
+    if(n64&&(typeof data.connected!=='boolean'||!Number.isInteger(data.x)||data.x< -128||data.x>127))return;
+    received=Date.now();
+    const initial=seq===null,delta=initial?1:(data.seq-seq)>>>0;
+    if(!delta||delta>=2147483648)return;
+    seq=data.seq;
+    document.getElementById('controls').textContent=n64
+      ?'N64：十字キー・スティック左右＝移動 / A・B＝ジャンプ / Z＝ダッシュ / START＝一時停止'
+      :'SNES：十字キー左右＝移動 / B・A＝ジャンプ / Y＝ダッシュ / START＝一時停止 / SELECT＝最初から';
+    if(n64&&!data.connected){
+      offline();connection.textContent='N64コントローラー応答なし';return;
+    }
+    const actions=n64?n64Controls(data.mask,data.x):data.mask;
+    if(initial||!connected){remote=actions;jumpBuffer=0;}else control(actions,true);
+    connected=true;connection.classList.add('live');connection.textContent=(n64?'N64':'SNES')+' 接続済み';
   };
   current.onerror=()=>current.close();current.onclose=()=>{if(socket===current){offline();retry=setTimeout(connect,1000);}};
 }
