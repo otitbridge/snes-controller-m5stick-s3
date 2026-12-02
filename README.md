@@ -35,7 +35,7 @@ pio device monitor -e m5stack-sticks3-n64
 
 ### USBゲームパッド試作版
 
-アナログスティックの倒し具合をUSBで送るには、`pio run -e m5stack-sticks3-n64-gamepad -t upload` で試作版を書き込みます。Macでは `N64 Joybus Gamepad` として認識され、上下左右の浅い傾きと深い傾き、十字キーとスティックの同時操作、10ボタンの押下・解放を確認しました。iPhoneのDeltaでの認識と割り当ては未確認です。 [Macでの実測値](docs/n64-implementation-plan.md#macでのusb実機確認結果)
+アナログスティックの倒し具合をUSBで送るには、`pio run -e m5stack-sticks3-n64-gamepad -t upload` で試作版を書き込みます。Macでは `N64 Joybus Gamepad` として認識され、上下左右の浅い傾きと深い傾き、十字キーとスティックの同時操作、10ボタンの押下・解放を確認しました。iPhoneのDeltaではゲームパッドとして認識されず、試作はここで保留としました。 [実機での確認結果](docs/n64-implementation-plan.md#macでのusb実機確認結果)
 
 N64応答のデコードとHID同期の回帰テストはホスト上で実行できます。
 
