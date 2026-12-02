@@ -71,6 +71,8 @@ USBとBLEの両方で、利用者が A → B → Z → C上 → C下 → C左 �
 - PlatformIOで `m5stack-sticks3`、`m5stack-sticks3-ble`、`m5stack-sticks3-n64` をビルドする。既存のCoin Trail、USBキーボード状態、BLE接続状態のホストテストを実行する。N64は応答のデコード、軸の符号、短い応答、切断からの同期を回帰テストに追加する。 [既存のテスト実行手順](../README.md#ビルド書き込み)
 - 実機確認後にREADMEへN64の配線、ビルド・書き込み、キー割り当て、確認した機器と動作範囲を追記する。SNES実機では液晶、Web、USB／BLEの入力を確認する。
 
+3つのArduino環境およびESP-IDF試作の回帰ビルドに成功した。ホスト上でJoybusの4バイト応答・符号付き軸・短い応答、N64のHID変換と再接続同期、既存USB／BLE状態同期、Coin Trailの入力9件を確認した。この変更後のSNES実機での操作確認は未実施。
+
 ## HIDゲームパッドを追加する判断
 
 iPhoneのDeltaでアナログ操作が必要になった段階で、ゲームパッドの認識を先に試作する。対象のiPhoneとDeltaで、USBまたはBLE経由の試作デバイスがゲームパッドとして表示され、スティックの傾きとZ・Cボタンを割り当てられることを確認してから、本実装の接続方式を決める。 [Deltaのコントローラー対応](https://faq.deltaemulator.com/using-delta/controllers)

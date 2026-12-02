@@ -1,8 +1,45 @@
-# SNES Controller Monitor for M5StickS3
+# SNES / N64 Controller Monitor for M5StickS3
 
-有線SNES／スーパーファミコンコントローラーをM5StickS3に接続し、12ボタンの状態を内蔵液晶、USBシリアル、Webブラウザーに表示するファームウェアです。PlatformIOで開発・ビルドできます。
+有線SNES／スーパーファミコンまたはN64コントローラーをM5StickS3に接続し、入力を内蔵液晶、USBシリアル、Webブラウザーに表示するファームウェアです。PlatformIOで機種別にビルドできます。
 
 コントローラーの入力確認や、SNESのシリアル通信を使った電子工作の作例として利用できます。USB／BLE HIDキーボード出力で、Deltaなどのエミュレーター向けに入力を送信します。
+
+## N64コントローラーで使う
+
+電源を切り、N64の3線をHat2-Busに接続します。色は一例です。延長・交換ケーブルの配線はテスターで導通を確認してください。DATAは中央端子で、3.3Vへのプルアップを使用します。 [端子図と配線の詳細](docs/n64-implementation-plan.md#配線と部品)
+
+| N64側 | M5StickS3側 |
+| --- | --- |
+| 電源（赤） | 3V3_L2（13番） |
+| GND（黒） | GND（1番） |
+| DATA（白） | G7（8番） |
+
+プロジェクト直下で実行します。
+
+```sh
+pio run -e m5stack-sticks3-n64
+pio run -e m5stack-sticks3-n64 -t upload
+pio device monitor -e m5stack-sticks3-n64
+```
+
+液晶に14ボタンとスティック位置を表示します。WebモニターはWi-Fi `N64-Monitor`（パスワード `12345678`）に接続して `http://192.168.4.1/` を開いてください。Coin Trailは `/game` で遊べます。USB接続ではシリアルとキーボードが使えます。BLEは端末のBluetooth設定で `N64-Controller` を選びます。
+
+| N64操作 | USB／BLEキーボード |
+| --- | --- |
+| 十字キー・スティック | 上下左右の矢印キー |
+| A / B / Z | X / Z / D |
+| C上 / 下 / 左 / 右 | I / K / J / L |
+| L / R / START | Q / W / Enter |
+
+スティックのX/Y生値は液晶・Web・シリアルで確認できます。HIDキーボードでは方向に変換し、最大6キーを同時送信します。M5StickS3と有線N64コントローラーで14ボタンとスティックの表示、Coin Trailの操作を実機確認しました。USB・BLE両方でA・B・Z・Cボタン4方向を順に押した入力結果は `xzdikjl` でした。 [N64実機検証記録](docs/n64-implementation-plan.md)
+
+N64応答のデコードとHID同期の回帰テストはホスト上で実行できます。
+
+```sh
+for name in joybus-decode n64-keyboard; do
+  c++ -std=c++11 -Wall -Wextra -Werror "tests/$name.test.cpp" -o "/tmp/$name-test" && "/tmp/$name-test" || exit 1
+done
+```
 
 ## 動作映像
 

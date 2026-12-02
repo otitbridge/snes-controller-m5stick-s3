@@ -2,6 +2,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#ifdef ESP_PLATFORM
 #include "esp_idf_version.h"
 #if ESP_IDF_VERSION_MAJOR >= 5
 #include "driver/rmt_types.h"
@@ -9,6 +10,10 @@ typedef rmt_symbol_word_t joybus_symbol_t;
 #else
 #include "driver/rmt.h"
 typedef rmt_item32_t joybus_symbol_t;
+#endif
+#else
+// Field representation for decoding synthetic RMT captures on the host.
+typedef struct { uint16_t duration0, level0, duration1, level1; } joybus_symbol_t;
 #endif
 
 static inline const char *joybus_decode(const joybus_symbol_t *symbols, size_t count, uint8_t data[4])

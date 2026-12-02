@@ -12,4 +12,24 @@ int main() {
   assert(memcmp(overflow.keys, usages, 6) == 0);
   auto remaining = Keyboard::makeReport(0x3f00);
   assert(memcmp(remaining.keys, usages + 8, 6) == 0);
+
+  Keyboard::State state;
+  Keyboard::Report last;
+  unsigned sends = 0;
+  auto send = [&](const Keyboard::Report &report) {
+    last = report;
+    ++sends;
+    return true;
+  };
+  const Keyboard::Report neutral;
+  state.update(1u << 7, 1, true, send);
+  assert(!memcmp(&last, &neutral, sizeof(last)));
+  state.update(1u << 7, 1, true, send);
+  assert(last.keys[0] == 0x1b); // A held when the host connects.
+  state.update(0, 2, false, send);
+  assert(sends == 2);
+  state.update(1u << 5, 3, true, send);
+  assert(!memcmp(&last, &neutral, sizeof(last)));
+  state.update(1u << 5, 3, true, send);
+  assert(last.keys[0] == 0x07 && sends == 4); // Only Z held on reconnect.
 }
