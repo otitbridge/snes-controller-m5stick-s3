@@ -335,7 +335,12 @@ Status status() {
 const char* statusText(Status value) {
   switch (value) {
     case Status::Starting: return "BLE: starting";
-    case Status::Advertising: return "BLE: SNES-Controller";
+    case Status::Advertising:
+#ifdef N64_MONITOR
+      return kDeviceName;
+#else
+      return "BLE: SNES-Controller";
+#endif
     case Status::Pairing: return "BLE: waiting for host";
     case Status::Connected: return "BLE: connected";
     case Status::Resetting: return "BLE: clearing pairing";

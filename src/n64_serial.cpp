@@ -1,6 +1,8 @@
 #include <Arduino.h>
 #include <M5Unified.h>
 #include "web_monitor.h"
+#include "usb_keyboard.h"
+#include "ble_keyboard.h"
 #include "esp_rom_gpio.h"
 #include "soc/gpio_sig_map.h"
 #include "joybus_decode.h"
@@ -46,7 +48,15 @@ void drawMonitor(unsigned buttons, int x, int y, bool connected) {
   if (canvasReady) canvas.pushSprite(0,0);
 }
 
-void updateMonitor(bool valid, const uint8_t data[4]) {
+int axisDirection(int value, int previous) {
+  if (value >= 24) return 1;
+  if (value <= -24) return -1;
+  if (previous > 0 && value > 16) return 1;
+  if (previous < 0 && value < -16) return -1;
+  return 0;
+}
+
+void updateOutputs(bool valid, const uint8_t data[4]) {
   static uint8_t failures;
   static bool connected;
   static unsigned buttons;
@@ -54,9 +64,24 @@ void updateMonitor(bool valid, const uint8_t data[4]) {
   static uint32_t last;
   if (valid) failures = 0;
   else if (failures < 3) ++failures;
-  if (!valid && failures < 3) return;
+  static int horizontal, vertical;
+  static uint16_t hidButtons;
+  if (!valid && failures < 3) {
+    UsbKeyboard::update(hidButtons);
+    BleKeyboard::update(hidButtons);
+    return;
+  }
   unsigned mask = valid ? data[0] | ((data[1] & 63) << 8) : 0;
   int sx = valid ? (int8_t)data[2] : 0, sy = valid ? (int8_t)data[3] : 0;
+  horizontal = axisDirection(sx,horizontal);
+  vertical = axisDirection(sy,vertical);
+  hidButtons = mask;
+  if (horizontal > 0) hidButtons |= 1;
+  if (horizontal < 0) hidButtons |= 2;
+  if (vertical < 0) hidButtons |= 4;
+  if (vertical > 0) hidButtons |= 8;
+  UsbKeyboard::update(hidButtons);
+  BleKeyboard::update(hidButtons);
   if (valid == connected && mask == buttons &&
       ((sx == x && sy == y) || millis()-last < 33)) return;
   connected = valid;
@@ -82,6 +107,7 @@ const char *readController(uint8_t data[4]) {
 }
 
 void setup() {
+  UsbKeyboard::begin();
   Serial.begin(115200);
   auto config = M5.config();
   config.output_power = false;
@@ -92,6 +118,7 @@ void setup() {
   canvas.setColorDepth(16);
   canvasReady = canvas.createSprite(240,135) != nullptr;
   webReady = WebMonitor::begin(0);
+  BleKeyboard::begin(M5.Power.getBatteryLevel());
   drawMonitor(0,0,0,false);
   Serial.printf("LCD %dx%d, Wi-Fi %s\n",M5.Display.width(),M5.Display.height(),webReady ? "N64-Monitor" : "failed");
   rmt_config_t tx = RMT_DEFAULT_CONFIG_TX(dataPin, txChannel);
@@ -119,6 +146,18 @@ void setup() {
 }
 
 void loop() {
+  M5.update();
+  static bool resetHandled;
+  if (!M5.BtnB.isPressed()) resetHandled = false;
+  if (!resetHandled && M5.BtnB.pressedFor(3000)) {
+    BleKeyboard::forgetPairing();
+    resetHandled = true;
+  }
+  static uint32_t batteryTime;
+  if (millis() - batteryTime >= 60000) {
+    BleKeyboard::setBatteryLevel(M5.Power.getBatteryLevel());
+    batteryTime = millis();
+  }
   static unsigned good, missing, malformed;
   static uint32_t lastLog;
   static bool validBefore;
@@ -126,7 +165,7 @@ void loop() {
   uint8_t data[4] = {};
   const char *error = readController(data);
   bool valid = !error;
-  updateMonitor(valid, data);
+  updateOutputs(valid, data);
   if (valid) ++good;
   else if (!strcmp(error,"no_reply") || !strcmp(error,"timeout")) ++missing;
   else ++malformed;
@@ -141,7 +180,7 @@ void loop() {
       for (int i = 0; i < 14; ++i)
         if (buttons & (1U << i)) Serial.printf(" %s", names[i]);
     }
-    Serial.println();
+    Serial.printf(" BLE=%s\n",BleKeyboard::statusText(BleKeyboard::status()));
     lastLog = millis();
   }
   memcpy(previous, data, sizeof(data));
