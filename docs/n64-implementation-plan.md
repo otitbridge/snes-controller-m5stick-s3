@@ -95,10 +95,24 @@ Macは試作機をUSBゲームパッドとして認識した。右への浅い�
 
 十字キー単独の上下左右、スティック右（X=+78）と十字キー上の同時入力、10ボタンそれぞれの押下・解放を確認した。操作終了時はX/Yともに0、十字キー中央、全ボタン解放だった。
 
-### Deltaでの確認結果と保留事項
+### iPhoneでのUSB比較結果
 
-2026-12-03、iPhoneのDeltaでは試作機をゲームパッドとして認識しなかった（本人の実機確認）。工程2の入力割り当てには進めず、工程3のゲーム内でのアナログ操作量も未検証。Delta向けゲームパッドの試作はここで保留とする。
+2026-12-03、iPhone 17（iOS 26.6.2）で、独立した診断アプリが返す `GCController.controllers()` の台数を比較した。液晶の `Try` はHID送信試行、`OK` は転送完了の起動後累計。下表の回数は同じ接続を維持した測定区間の増分である。
 
-SFC向けのUIAPduino試作でも同様の記録がある。最初の試作はiPhone・iPadのDelta一覧に表示されず、十字キーとHomeボタンのHID記述子を変更した版はMacのGameControllerで入力できたが、iPadのDelta一覧には表示されなかった。検証記録はワークスペース内の `snes-controller-uiapduino` リポジトリ、`feature/usb-gamepad` ブランチの `docs/development/gamepad-status.md` にある。
+| PlatformIO環境（共通の接頭辞 `m5stack-sticks3-n64-` を省略） | 比較条件 | 試行／完了 | iPhone検出 |
+|---|---|---:|---:|
+| `gamepad` | CDC＋HID、Hat Switch | 3,000／3,000 | 0台 |
+| `gamepad-hid-only` | CDCを外しHID単独 | 2,000／2,000 | 0台 |
+| `gamepad-dpad` | 十字キーを4方向の独立入力に変更 | 2,000／2,000 | 0台 |
+| `gamepad-dpad-home` | 未使用ビットにAC Homeを宣言 | 2,000／2,000 | 0台 |
+| `gamepad-dpad-home-class0` | デバイスクラスを EF/02/01 → 00/00/00 に変更 | 2,000／2,000 | 0台 |
+| `switch-wired` | Switch有線・Pokkén互換（0F0D:0092） | 2,000／2,000 | 1台 |
+| `switch-horipad` | 同じSwitch有線版のPIDを00C1に変更 | 3,000／3,000 | 0台 |
 
-両試作の原因が同じかは未確定。再開時の切り分け候補は、Deltaから独立した診断アプリで、接続した試作機がApple端末の `GCController.controllers()` に現れるかを確認すること。SFC側のiPad用診断アプリは署名なしビルドまで完了し、実機での実行は保留している。
+**Deltaで確認できた範囲。** Pokkén互換版は `N64 Switch Wired` として検出された。診断ログにはN64のBが `Button B`、十字キー右が `Direction Pad Right` として記録され、どちらも解放を確認した。本人がDeltaのプレイヤー一覧で選択し、N64用の割り当てと実ゲームでの反応を両入力について確認した。他のボタンはこの試験の対象外。iOSのプロファイルは `GCGamepad`（`extended_profile: false`）で、方向軸は十字キーのみだった。スティックを浅く・深く倒した操作は診断ログに現れなかった。
+
+**HORIPAD比較の結論。** 書き込んだファーム内の86バイトのHID記述子はPokkén互換版の実機から読み取ったものと一致し、Macで新しいPIDも確認した。HORIPAD比較版の実機から記述子を再取得する検証は未完了。iPhoneでは `mounts:3` のまま `Try` と `OK` が6,000から9,000へ増え、検出は0台のままだった。この構成でPIDだけを変更しても左スティックの検証には進めなかった。実物のHORIPADは今回の試験対象に含まれない。
+
+**次の判定。** iPhone有線対応の市販コントローラーを同じ診断アプリで測り、独立した左スティック軸と、中央→浅い傾き→深い傾き→中央の値を記録する。その結果を基準に試作機でアナログ入力を確認し、Deltaでゲーム内の操作量を比較する。
+
+SFC向けUIAPduino試作の先例は、ワークスペース内の `snes-controller-uiapduino`、ブランチ `feature/usb-gamepad` の `docs/development/gamepad-status.md` にある。D-pad＋Home版はMacのGameControllerで入力できたが、iPadのDeltaには表示されなかった。今回の比較には同リポジトリの診断アプリをiPhoneに導入して使用した。

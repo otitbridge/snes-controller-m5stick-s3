@@ -2,8 +2,13 @@
 #include <M5Unified.h>
 #include "web_monitor.h"
 #ifdef N64_USB_GAMEPAD
+#include <atomic>
 #include <USB.h>
+#ifdef N64_USB_SWITCH_WIRED
+#include "n64_switch_wired.h"
+#else
 #include <USBHIDGamepad.h>
+#endif
 #include <tusb.h>
 #else
 #include "usb_keyboard.h"
@@ -23,12 +28,25 @@ rmt_item32_t pollCommand[9];
 M5Canvas canvas(&M5.Display);
 bool canvasReady, webReady;
 
+#ifdef N64_USB_GAMEPAD
+std::atomic<unsigned> mountCount{0};
+unsigned attempts, successes;
+void recordMount(void *, esp_event_base_t, int32_t, void *) {
+  ++mountCount;
+}
+#endif
+
 void drawMonitor(unsigned buttons, int x, int y, bool connected) {
   lgfx::LGFXBase &lcd = canvasReady ? static_cast<lgfx::LGFXBase&>(canvas) : M5.Display;
   lcd.fillScreen(TFT_BLACK);
   lcd.setTextColor(TFT_WHITE);
   lcd.setTextDatum(lgfx::textdatum::top_left);
+#ifdef N64_USB_GAMEPAD
+  lcd.setCursor(2,1);
+  lcd.printf("USB:%s mounts:%u", tud_suspended() ? "suspend" : tud_mounted() ? "on" : "off", mountCount.load());
+#else
   lcd.drawString(webReady ? "N64-Monitor  192.168.4.1" : "N64  Wi-Fi unavailable", 3, 1);
+#endif
   struct Key { const char *label; int x, y; };
   static constexpr Key keys[] = {
     {">",52,59},{"<",20,59},{"v",36,75},{"^",36,43},{"START",108,47},{"Z",84,24},
@@ -49,15 +67,76 @@ void drawMonitor(unsigned buttons, int x, int y, bool connected) {
   if (connected) lcd.fillCircle(110+lroundf(x*scale),91-lroundf(y*scale),3,TFT_GREEN);
   lcd.setTextDatum(lgfx::textdatum::top_left);
   lcd.setCursor(4,119);
+#ifdef N64_USB_GAMEPAD
+  lcd.printf("Try:%u OK:%u", attempts, successes);
+#else
   if (connected) lcd.printf("X %d   Y %d",x,y);
   else lcd.print("Controller: no response");
+#endif
   if (canvasReady) canvas.pushSprite(0,0);
 }
 
 #ifdef N64_USB_GAMEPAD
+#ifdef N64_USB_SWITCH_WIRED
+// SwitchWired uses the TinyUSB endpoint directly.
+#elif defined(N64_USB_DPAD)
+// Same six axes and 32 button bits as TinyUSB's gamepad descriptor.
+constexpr uint8_t dpadDescriptor[] = {
+  HID_USAGE_PAGE(1), HID_USAGE(5), HID_COLLECTION(HID_COLLECTION_APPLICATION),
+  HID_REPORT_ID(HID_REPORT_ID_GAMEPAD)
+  HID_USAGE_PAGE(1), HID_USAGE(0x30), HID_USAGE(0x31), HID_USAGE(0x32),
+  HID_USAGE(0x35), HID_USAGE(0x33), HID_USAGE(0x34),
+  HID_LOGICAL_MIN(0x81), HID_LOGICAL_MAX(0x7f), HID_REPORT_COUNT(6),
+  HID_REPORT_SIZE(8), HID_INPUT(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
+  // N64 direction bits, least significant first: right, left, down, up.
+  HID_USAGE_PAGE(1), HID_USAGE(0x92), HID_USAGE(0x93), HID_USAGE(0x91), HID_USAGE(0x90),
+  HID_LOGICAL_MIN(0), HID_LOGICAL_MAX(1), HID_REPORT_COUNT(4), HID_REPORT_SIZE(1),
+  HID_INPUT(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
+#ifdef N64_USB_AC_HOME
+  // Use one formerly constant bit. Home stays released in every report.
+  HID_USAGE_PAGE(0x0c), HID_USAGE_N(0x0223, 2), HID_REPORT_COUNT(1),
+  HID_INPUT(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
+  HID_REPORT_COUNT(3), HID_INPUT(HID_CONSTANT),
+#else
+  HID_REPORT_COUNT(4), HID_INPUT(HID_CONSTANT),
+#endif
+  HID_USAGE_PAGE(9), HID_USAGE_MIN(1), HID_USAGE_MAX(32),
+  HID_LOGICAL_MIN(0), HID_LOGICAL_MAX(1), HID_REPORT_COUNT(32), HID_REPORT_SIZE(1),
+  HID_INPUT(HID_DATA | HID_VARIABLE | HID_ABSOLUTE), HID_COLLECTION_END
+};
+class DpadGamepad : public USBHIDDevice {
+  USBHID hid;
+public:
+  DpadGamepad() { hid.addDevice(this, sizeof(dpadDescriptor)); }
+  void begin() { hid.begin(); }
+  uint16_t _onGetDescriptor(uint8_t *dst) override {
+    memcpy(dst, dpadDescriptor, sizeof(dpadDescriptor));
+    return sizeof(dpadDescriptor);
+  }
+  bool send(int8_t x, int8_t y, unsigned mask) {
+    hid_gamepad_report_t report{};
+    report.x = x;
+    report.y = y;
+    report.hat = mask & 0x0f; // This byte now carries four independent inputs.
+    report.buttons = mask >> 4;
+    return hid.SendReport(HID_REPORT_ID_GAMEPAD, &report, sizeof(report));
+  }
+};
+DpadGamepad gamepad;
+#else
 USBHIDGamepad gamepad;
+#endif
 void sendGamepad(unsigned mask, int x, int y) {
+#ifdef N64_USB_SWITCH_WIRED
+  successes = SwitchWired::completed.load();
+#endif
   if (!tud_mounted() || tud_suspended() || !tud_hid_ready()) return;
+  ++attempts;
+#ifdef N64_USB_SWITCH_WIRED
+  SwitchWired::send(mask, x, y);
+#elif defined(N64_USB_DPAD)
+  if (gamepad.send(std::max(-127, x), -std::max(-127, y), mask)) ++successes;
+#else
   int dx = !!(mask & 1) - !!(mask & 2);
   int dy = !!(mask & 4) - !!(mask & 8);
   static constexpr uint8_t hats[3][3] = {
@@ -65,8 +144,9 @@ void sendGamepad(unsigned mask, int x, int y) {
     {HAT_DOWN_LEFT,HAT_DOWN,HAT_DOWN_RIGHT}
   };
   // HID Y grows downwards. Its signed range is -127..127.
-  gamepad.send(std::max(-127, x), -std::max(-127, y), 0,0,0,0,
-               hats[dy+1][dx+1], mask >> 4);
+  if (gamepad.send(std::max(-127, x), -std::max(-127, y), 0,0,0,0,
+               hats[dy+1][dx+1], mask >> 4)) ++successes;
+#endif
 }
 #else
 int axisDirection(int value, int previous) {
@@ -114,7 +194,15 @@ void updateOutputs(bool valid, const uint8_t data[4]) {
   BleKeyboard::update(hidButtons);
 #endif
   if (valid == connected && mask == buttons &&
-      ((sx == x && sy == y) || millis()-last < 33)) return;
+      ((sx == x && sy == y) || millis()-last < 33)) {
+#ifdef N64_USB_GAMEPAD
+    if (millis()-last >= 250) {
+      drawMonitor(mask,sx,sy,valid);
+      last = millis();
+    }
+#endif
+    return;
+  }
   connected = valid;
   buttons = mask;
   x = sx;
@@ -139,8 +227,20 @@ const char *readController(uint8_t data[4]) {
 
 void setup() {
 #ifdef N64_USB_GAMEPAD
+  USB.onEvent(ARDUINO_USB_STARTED_EVENT, recordMount);
+#if ARDUINO_USB_CDC_ON_BOOT
   USB.productName("N64 Joybus Gamepad");
+#endif
+#ifdef N64_USB_CLASS_PER_INTERFACE
+  USB.usbClass(0);
+  USB.usbSubClass(0);
+  USB.usbProtocol(0);
+#endif
+#ifdef N64_USB_SWITCH_WIRED
+  SwitchWired::begin();
+#else
   gamepad.begin();
+#endif
   USB.begin();
 #else
   UsbKeyboard::begin();
@@ -222,7 +322,7 @@ void loop() {
         if (buttons & (1U << i)) Serial.printf(" %s", names[i]);
     }
 #ifdef N64_USB_GAMEPAD
-    Serial.println();
+    Serial.printf(" mounts=%u try=%u ok=%u\n", mountCount.load(), attempts, successes);
 #else
     Serial.printf(" BLE=%s\n",BleKeyboard::statusText(BleKeyboard::status()));
 #endif
