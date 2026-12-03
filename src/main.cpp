@@ -1,8 +1,12 @@
 #include <Arduino.h>
 #include <M5Unified.h>
-#include "usb_keyboard.h"
 #include <esp_system.h>
+#ifdef SNES_SWITCH_POWERA
+#include "switch_wired.h"
+#else
+#include "usb_keyboard.h"
 #include "ble_keyboard.h"
+#endif
 #include "web_monitor.h"
 
 #ifndef SNES_ENABLE_WEB_MONITOR
@@ -14,27 +18,29 @@ constexpr uint8_t kClockPin = 5;  // Yellow
 constexpr uint8_t kLatchPin = 6;  // Orange
 constexpr uint8_t kDataPin = 7;   // Red; white = 3V3_L2, brown = GND
 constexpr uint32_t kPollIntervalMs = 10;
-constexpr uint32_t kHeartbeatMs = 2000;
 constexpr uint16_t kButtonMask = 0x0FFF;
-constexpr uint32_t kPairingResetHoldMs = 3000;
-constexpr uint32_t kBatteryUpdateMs = 60000;
 
 // SNES serial order. A low DATA bit means the button is pressed.
 constexpr const char* kButtonNames[] = {
     "B", "Y", "SELECT", "START", "UP", "DOWN",
     "LEFT", "RIGHT", "A", "X", "L", "R"};
-constexpr uint8_t kButtonCount = sizeof(kButtonNames) / sizeof(kButtonNames[0]);
 uint16_t previousButtons = 0;
 uint32_t lastPollMs = 0;
-uint32_t lastStatusMs = 0;
 bool firstSample = true;
 M5Canvas controllerCanvas(&M5.Display);
 bool canvasReady = false;
 bool webReady = false;
+#ifndef SNES_SWITCH_POWERA
+constexpr uint8_t kButtonCount = sizeof(kButtonNames) / sizeof(kButtonNames[0]);
+constexpr uint32_t kHeartbeatMs = 2000;
+constexpr uint32_t kPairingResetHoldMs = 3000;
+constexpr uint32_t kBatteryUpdateMs = 60000;
+uint32_t lastStatusMs = 0;
 BleKeyboard::Status previousBleStatus = BleKeyboard::Status::Unavailable;
 bool pairingResetHandled = false;
 uint32_t lastBatteryMs = 0;
 esp_reset_reason_t bootResetReason = ESP_RST_UNKNOWN;
+#endif
 
 uint16_t readController() {
   uint16_t pressed = 0;
@@ -67,7 +73,11 @@ void drawButtons(uint16_t pressed) {
   lcd.fillScreen(TFT_BLACK);
   lcd.setTextSize(1);
   lcd.setTextColor(TFT_WHITE, TFT_BLACK);
+#ifdef SNES_SWITCH_POWERA
+  lcd.drawCenterString("SNES USB gamepad", 120, 2);
+#else
   lcd.drawCenterString(BleKeyboard::statusText(previousBleStatus), 120, 2);
+#endif
 #if SNES_ENABLE_WEB_MONITOR
   lcd.drawCenterString(webReady ? "SNES-Monitor  192.168.4.1" : "Wi-Fi unavailable", 120, 11);
 #else
@@ -131,6 +141,7 @@ void drawButtons(uint16_t pressed) {
   }
 }
 
+#ifndef SNES_SWITCH_POWERA
 void printStatus(uint16_t pressed) {
   Serial.printf("[%lu ms] STATE:", static_cast<unsigned long>(millis()));
   if (pressed == 0) {
@@ -155,10 +166,19 @@ void printChanges(uint16_t before, uint16_t after) {
     }
   }
 }
+#endif
 }  // namespace
 
 void setup() {
+#ifdef SNES_SWITCH_POWERA
+  USB.usbClass(0);
+  USB.usbSubClass(0);
+  USB.usbProtocol(0);
+  SwitchWired::begin("SNES Switch Wired");
+  USB.begin();
+#else
   UsbKeyboard::begin();
+#endif
 
   auto config = M5.config();
   config.internal_imu = false;
@@ -169,11 +189,13 @@ void setup() {
   M5.begin(config);
   M5.Power.M5pm1.setLDOOutput(true);  // Enable the 3.3V supply.
 
+#ifndef SNES_SWITCH_POWERA
   Serial.begin(115200);
   bootResetReason = esp_reset_reason();
   Serial.printf("BOOT: reset_reason=%d (panic=%d brownout=%d task_wdt=%d)\n",
                 static_cast<int>(bootResetReason), static_cast<int>(ESP_RST_PANIC),
                 static_cast<int>(ESP_RST_BROWNOUT), static_cast<int>(ESP_RST_TASK_WDT));
+#endif
   // USB CDC may not yet be connected. Do not wait for it: LCD works alone.
   pinMode(kClockPin, OUTPUT);
   pinMode(kLatchPin, OUTPUT);
@@ -194,9 +216,9 @@ void setup() {
 #if SNES_ENABLE_WEB_MONITOR
   webReady = WebMonitor::begin(previousButtons);
 #endif
+#ifndef SNES_SWITCH_POWERA
   const bool bleReady = BleKeyboard::begin(M5.Power.getBatteryLevel());
   previousBleStatus = BleKeyboard::status();
-  drawButtons(previousButtons);
   Serial.println("\nSNES controller monitor / 3.3V");
   Serial.println("CLOCK=GPIO5 LATCH=GPIO6 DATA=GPIO7, serial=115200");
   Serial.println("USB HID keyboard: arrows, B=Z, A=X, X=S, Y=A, L=Q, R=W, SELECT=Backspace, START=Enter");
@@ -208,19 +230,28 @@ void setup() {
 #else
   Serial.println("Wi-Fi disabled (BLE-only profile)");
 #endif
+#endif
+  drawButtons(previousButtons);
 }
 
 void loop() {
   M5.update();
   const uint32_t now = millis();
+#ifndef SNES_SWITCH_POWERA
   if (!M5.BtnB.isPressed()) pairingResetHandled = false;
   if (!pairingResetHandled && M5.BtnB.pressedFor(kPairingResetHoldMs)) {
     BleKeyboard::forgetPairing();
     pairingResetHandled = true;
   }
+#endif
   if (now - lastPollMs >= kPollIntervalMs) {
     lastPollMs = now;
     const uint16_t pressed = readController();
+#ifdef SNES_SWITCH_POWERA
+    if (tud_mounted() && !tud_suspended() && tud_hid_ready()) {
+      SwitchWired::sendReport(SwitchWired::snesReport(pressed));
+    }
+#else
     UsbKeyboard::update(pressed);
     BleKeyboard::update(pressed);
     const BleKeyboard::Status bleStatus = BleKeyboard::status();
@@ -229,18 +260,25 @@ void loop() {
       previousBleStatus = bleStatus;
       Serial.println(BleKeyboard::statusText(bleStatus));
     }
+#endif
     if (firstSample || pressed != previousButtons) {
       WebMonitor::publish(pressed);
       drawButtons(pressed);
+#ifndef SNES_SWITCH_POWERA
       printChanges(previousButtons, pressed);
       printStatus(pressed);
+      lastStatusMs = now;
+#endif
       previousButtons = pressed;
       firstSample = false;
-      lastStatusMs = now;
-    } else if (bleChanged) {
+    }
+#ifndef SNES_SWITCH_POWERA
+    else if (bleChanged) {
       drawButtons(pressed);
     }
+#endif
   }
+#ifndef SNES_SWITCH_POWERA
   if (now - lastBatteryMs >= kBatteryUpdateMs) {
     BleKeyboard::setBatteryLevel(M5.Power.getBatteryLevel());
     lastBatteryMs = now;
@@ -254,5 +292,6 @@ void loop() {
     BleKeyboard::printDiagnostics();
     lastStatusMs = now;
   }
+#endif
   delay(1);
 }

@@ -1,8 +1,38 @@
 # SNES / N64 Controller Monitor for M5StickS3
 
-有線SNES／スーパーファミコンまたはN64コントローラーをM5StickS3に接続し、入力を内蔵液晶、USBシリアル、Webブラウザーに表示するファームウェアです。PlatformIOで機種別にビルドできます。
+M5StickS3を介して、有線のSNES／スーパーファミコンまたはN64コントローラーをiPhoneのDeltaでUSBゲームパッドとして使えます。入力は本体の液晶とWebモニターにも表示できます。
 
-コントローラーの入力確認や、SNESのシリアル通信を使った電子工作の作例として利用できます。USB／BLEキーボードとして入力を送信できるほか、N64用の有線ゲームパッド版では3Dスティックの倒し具合をiPhoneのDeltaに伝えられます。
+1台のM5StickS3で機種を切り替えるときは、電源を切って配線を交換し、使用するコントローラー用のファームウェアを書き込みます。同じ機種を使う間は、次回もそのまま起動できます。
+
+| コントローラー | 配線 | Delta用のPlatformIO環境 | Deltaのプレイヤー一覧で選ぶ名前 |
+| --- | --- | --- | --- |
+| SNES | 5線（電源・GND・CLOCK・LATCH・DATA） | `m5stack-sticks3-snes-switch-powera` | `SNES Switch Wired` |
+| N64 | 3線（電源・GND・DATA） | `m5stack-sticks3-n64-switch-powera` | `N64 Switch Wired` |
+
+USBシリアルでの入力診断やUSB／BLEキーボード出力には、各機種のモニター版を使用します。
+
+## SNESコントローラーをDeltaで使う
+
+M5StickS3の電源を切り、SNES用の5線を接続してから、有線PowerA互換版を書き込みます。[SNES配線表](#配線33v給電)
+
+```sh
+pio run -e m5stack-sticks3-snes-switch-powera -t upload
+```
+
+通常起動したM5StickS3をiPhoneにUSB接続し、Deltaの「Settings → Controllers → Player 1」で `SNES Switch Wired` を選びます。Super Nintendoの割り当ては `Default` を使用します。この版では液晶とWebモニターでも入力を確認できます。
+
+| SNESの入力 | USBゲームパッドの入力 | DeltaのSNES標準設定 |
+| --- | --- | --- |
+| 十字キー | 8方向の十字キー | 上下左右 |
+| A・B・X・Y | 同名の4ボタン | A・B・X・Y |
+| L・R | 左右のショルダー | L・R |
+| SELECT・START | 左右のトリガー（L2・R2） | SELECT・START |
+
+SELECTとSTARTにはDeltaが標準で割り当てているL2とR2を使います。[DeltaのSNES標準割り当て](https://github.com/rileytestut/SNESDeltaCore/blob/ed3a432616bfabaa376c554f7d352958e5bfb13b/SNESDeltaCore/Standard.deltamapping)
+
+SNESコントローラー実機で12入力を順に操作し、Macで各入力の押下・解放と、十字キーを離した際の中立を確認しました。iPhoneのDeltaではプレイヤー1の一覧に `SNES Switch Wired` が表示され、選択できました。
+
+Deltaの実ゲームでは、GBA版『シナモロール ふわふわ大作戦』をこのコントローラーで問題なく操作できたとの利用者報告があります。SNESタイトルでの `Default` 割り当ての実ゲーム確認は未実施です。
 
 ## N64コントローラーで使う
 
@@ -13,25 +43,6 @@
 | 電源（赤） | 3V3_L2（13番） |
 | GND（黒） | GND（1番） |
 | DATA（白） | G7（8番） |
-
-プロジェクト直下で実行します。
-
-```sh
-pio run -e m5stack-sticks3-n64
-pio run -e m5stack-sticks3-n64 -t upload
-pio device monitor -e m5stack-sticks3-n64
-```
-
-液晶に14ボタンとスティック位置を表示します。WebモニターはWi-Fi `N64-Monitor`（パスワード `12345678`）に接続して `http://192.168.4.1/` を開いてください。Coin Trailは `/game` で遊べます。USB接続ではシリアルとキーボードが使えます。BLEは端末のBluetooth設定で `N64-Controller` を選びます。
-
-| N64操作 | USB／BLEキーボード |
-| --- | --- |
-| 十字キー・スティック | 上下左右の矢印キー |
-| A / B / Z | X / Z / D |
-| C上 / 下 / 左 / 右 | I / K / J / L |
-| L / R / START | Q / W / Enter |
-
-スティックのX/Y生値は液晶・Web・シリアルで確認できます。HIDキーボードでは方向に変換し、最大6キーを同時送信します。M5StickS3と有線N64コントローラーで14ボタンとスティックの表示、Coin Trailの操作を実機確認しました。USB・BLE両方でA・B・Z・Cボタン4方向を順に押した入力結果は `xzdikjl` でした。 [N64実機検証記録](docs/n64-implementation-plan.md)
 
 ### USBゲームパッド試作版
 
@@ -53,6 +64,27 @@ M5StickS3をiPhoneにUSB接続し、Deltaの「Settings → Controllers → Play
 iPhone 17（iOS 26.6.2）のDelta標準設定で、初代スマブラの歩行・しゃがみ、攻撃、シールド、つかみ、Cボタンでのジャンプなどを確認しました。マリオカート64では十字キーでのキャラクター選択、C上での視点切り替え、C右での表示切り替えができました。iPhone診断では、上下左右の浅い傾きと深い傾き、斜め4方向の入力、全8方向からの中央復帰、USB再接続直後の中立状態を確認しました。[実機確認結果とスティックの実測値](docs/n64-implementation-plan.md#powera版の実機確認結果)
 
 比較用のPokkén互換版 `m5stack-sticks3-n64-switch-wired` では、DeltaでBと十字キー右を確認しました。汎用HID版 `m5stack-sticks3-n64-gamepad` では、Macでスティック4方向の浅い傾きと深い傾きを測定しました。[構成別の実機結果](docs/n64-implementation-plan.md#iphoneでのusb比較結果)
+
+### N64モニター版（USBシリアル・キーボード）
+
+プロジェクト直下で実行します。
+
+```sh
+pio run -e m5stack-sticks3-n64
+pio run -e m5stack-sticks3-n64 -t upload
+pio device monitor -e m5stack-sticks3-n64
+```
+
+液晶に14ボタンとスティック位置を表示します。WebモニターはWi-Fi `N64-Monitor`（パスワード `12345678`）に接続して `http://192.168.4.1/` を開いてください。Coin Trailは `/game` で遊べます。USB接続ではシリアルとキーボードが使えます。BLEは端末のBluetooth設定で `N64-Controller` を選びます。
+
+| N64操作 | USB／BLEキーボード |
+| --- | --- |
+| 十字キー・スティック | 上下左右の矢印キー |
+| A / B / Z | X / Z / D |
+| C上 / 下 / 左 / 右 | I / K / J / L |
+| L / R / START | Q / W / Enter |
+
+スティックのX/Y生値は液晶・Web・シリアルで確認できます。HIDキーボードでは方向に変換し、最大6キーを同時送信します。M5StickS3と有線N64コントローラーで14ボタンとスティックの表示、Coin Trailの操作を実機確認しました。USB・BLE両方でA・B・Z・Cボタン4方向を順に押した入力結果は `xzdikjl` でした。 [N64実機検証記録](docs/n64-implementation-plan.md)
 
 N64応答のデコードとHID同期の回帰テストはホスト上で実行できます。
 
@@ -80,6 +112,8 @@ BLE接続時の動作映像です。
 
 ## 機能
 
+以下は既定のSNESモニター版の機能です。
+
 - 十字キー、A／B／X／Y、SELECT／START、L／Rの12ボタンを読み取り
 - 実機のボタン配置に合わせた液晶表示。押したボタンを緑色で表示
 - 同時押しに対応
@@ -95,7 +129,7 @@ BLE接続時の動作映像です。
 - WebSocketでボタンの変化を送信。接続時の状態同期、切断表示、自動再接続に対応
 - ブラウザーで遊べる横スクロールゲーム「Coin Trail」。SNES操作で移動・ジャンプし、コイン取得時に効果音を再生
 
-USB接続時はCDCシリアルとHIDキーボードの複合デバイスとして動作します。ゲームパッドではなくキーボード入力としてPCやiPhoneへ送信します。
+既定のSNESモニター版（`m5stack-sticks3`）は、USB接続時にCDCシリアルとHIDキーボードの複合デバイスとして動作します。
 
 ### USB／BLE HIDキー割り当て
 

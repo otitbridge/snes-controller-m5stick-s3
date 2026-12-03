@@ -237,7 +237,7 @@ void setup() {
   USB.usbProtocol(0);
 #endif
 #ifdef N64_USB_SWITCH_WIRED
-  SwitchWired::begin();
+  SwitchWired::begin("N64 Switch Wired");
 #else
   gamepad.begin();
 #endif
