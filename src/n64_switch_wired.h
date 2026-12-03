@@ -35,28 +35,59 @@ inline uint16_t interfaceDescriptor(uint8_t *dst, uint8_t *itf) {
   return sizeof(config);
 }
 inline void begin() {
+#if defined(N64_SWITCH_POWERA)
+  USB.VID(0x20d6);
+  USB.PID(0xa711);
+  USB.firmwareVersion(0x0510); // bcdDevice used by the PowerA Wired profile.
+#elif defined(N64_SWITCH_HORIPAD)
   USB.VID(0x0f0d);
-#ifdef N64_SWITCH_HORIPAD
   USB.PID(0x00c1); // HORIPAD for Nintendo Switch (analog sticks)
 #else
+  USB.VID(0x0f0d);
   USB.PID(0x0092); // Pokken wired controller
 #endif
   USB.productName("N64 Switch Wired");
   USB.usbAttributes(0x80);
   ESP_ERROR_CHECK(tinyusb_enable_interface(USB_INTERFACE_HID, TUD_HID_INOUT_DESC_LEN, interfaceDescriptor));
 }
+#if defined(N64_SWITCH_POWERA)
+// Delta's N64 core scales a full stick axis back to 80 Joybus units.
+inline uint8_t powerAStickAxis(int value) {
+  constexpr int n64Range = 80;
+  value = std::max(-n64Range, std::min(n64Range, value));
+  return ((value + n64Range) * 255 + n64Range) / (2 * n64Range);
+}
+#endif
+
 inline void send(unsigned mask, int x, int y) {
   Report report;
-  // N64 START,Z,B,A,C-right,C-left,C-down,C-up,R,L -> +,ZL,B,A,ZR,Y,-,X,R,L.
-  constexpr uint8_t buttonBits[] = {9,6,1,2,7,0,8,3,5,4};
-  for (unsigned i = 0; i < sizeof(buttonBits); ++i)
-    if (mask & (1u << (i + 4))) report.buttons |= 1u << buttonBits[i];
+  // N64 input order: START, Z, B, A, C-right, C-left, C-down, C-up, R, L.
+#if defined(N64_SWITCH_POWERA)
+  // Delta's default N64 profile uses the right stick for the four C buttons.
+  // In each Joybus pair the low bit is positive (right/down), the high bit negative.
+  constexpr uint8_t cAxis[] = {128, 255, 0, 128};
+  report.rx = cAxis[(mask >> 8) & 3];
+  report.ry = cAxis[(mask >> 10) & 3];
+  report.lx = powerAStickAxis(x);
+  report.ly = powerAStickAxis(-y);
+  constexpr uint16_t buttonMasks[] = {
+      1u << 9, 1u << 6, 1u << 2, 1u << 1, 0, 0, 0, 0, 1u << 5, 1u << 4};
+#else
+  report.lx = 128 + x;
+  report.ly = std::min(255, 128 - y);
+  constexpr uint16_t buttonMasks[] = {
+      1u << 9, 1u << 6, 1u << 1, 1u << 2, 1u << 7, 1u << 0,
+      1u << 8, 1u << 3, 1u << 5, 1u << 4};
+#endif
+  unsigned inputBit = 1u << 4;
+  for (const auto output : buttonMasks) {
+    if (mask & inputBit) report.buttons |= output;
+    inputBit <<= 1;
+  }
   int dx = !!(mask & 1) - !!(mask & 2);
   int dy = !!(mask & 4) - !!(mask & 8);
   constexpr uint8_t hats[3][3] = {{7,0,1},{6,8,2},{5,4,3}};
   report.hat = hats[dy+1][dx+1];
-  report.lx = 128 + x;
-  report.ly = std::min(255, 128 - y);
   portENTER_CRITICAL(&lock);
   current = report;
   portEXIT_CRITICAL(&lock);

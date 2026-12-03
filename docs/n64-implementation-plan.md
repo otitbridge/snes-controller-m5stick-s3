@@ -75,19 +75,53 @@ USBとBLEの両方で、利用者が A → B → Z → C上 → C下 → C左 �
 
 ## Delta向けUSB HIDゲームパッドの試作計画
 
-最初の到達点は、M5StickS3をUSB接続したiPhoneのDeltaで、同じ方向へのスティックの浅い傾きと深い傾きが異なる操作量としてゲームに伝わること。自作HIDゲームパッドをDeltaがプレイヤー用コントローラーとして認識するかを実機で判定する。 [Deltaのコントローラー対応](https://faq.deltaemulator.com/using-delta/controllers)
+**到達点（2026-12-03）**　M5StickS3の有線PowerA互換版で、純正N64をiPhone 17のDelta標準設定で操作できた。初代スマブラでC各方向のジャンプ、A・B・STARTを確認した。左スティックの±80補正後は、浅い横入力で歩き、深い下入力でしゃがみ、中央に戻すと立ち上がった。USB再接続後もAボタンが反応した。[現行版の書き込みと割り当て](../README.md#usbゲームパッド試作版)
 
-### 試作構成
+### PowerA版の次の実機確認
 
-PlatformIOに試作環境 `m5stack-sticks3-n64-gamepad` を追加し、USBシリアルとHIDゲームパッドの複合デバイスとして動作させる。Joybusから読み取った符号付きX/Yを、キーボード用の方向変換に入る前に取り出す。Arduino Core 2.0.17の `USBHIDGamepad::send(...)` で、左スティックX/Y、独立した十字キー、10ボタン（A・B・Z・L・R・START・C上下左右）を1つのレポートで送る。
+| 優先順 | これまでの結果 | 残る確認 |
+| --- | --- | --- |
+| 1. USB再接続 | iPhoneに挿し直してからAが反応した。 | 入力中にUSBを抜き、ボタンを離してから再接続する。操作を始める前の診断画面で「検出1台・全ボタン解放・左右スティック中央」を確認する。 |
+| 2. 残るゲーム入力 | Z・L・R・十字キー4方向はiPhone診断で識別した。スマブラでは4個のCがすべてジャンプした。 | Delta標準設定でZ・L・R・十字キー各方向を使う場面を確認する。Cの上下左右を区別するゲームや入力表示で、各方向と隣り合う2個の同時押しを確認する。 |
+| 3. 補正後のスティック | ゲーム内の歩行としゃがみは確認済み。下記のiPhone軸値は補正前に採取した。 | 補正版の診断ログで上下左右の浅い・深い傾き、斜め4方向の最大値、中央復帰を記録する。 |
 
-### 実機での判定順
+市販コントローラーとの比較は到着後の追加試験。BLEゲームパッドとUIAPDUINO版は後続候補。初期計画のうち、SNES実機での回帰、Joybusの波形・抜き差し時の復帰時間、Wi-Fi／BLE併用時の受信失敗件数の比較も検証記録が残っていない。
 
-1. **MacでUSB出力を確認する。** 初回はX/Yの生値を使う。シリアルに記録したJoybusの値とMacが受け取った軸値を照合し、上下左右の向き、中央・浅い傾き・深い傾きの違い、十字キーとスティックの独立動作を確認する。
-2. **iPhoneのDeltaで認識と割り当てを確認する。** 「Settings → Controllers → Player 1」で試作機を選び、N64の「Customize Controls」で左スティック、十字キー、Z・Cを含む各ボタンを割り当てる。Macで正常でもDeltaの一覧に出ない場合は、iOS側のコントローラー認識を調べる。
-3. **N64ゲーム内で操作量を確認する。** 移動速度が傾きに応じて変わる場面で、同じ方向に浅く倒すと歩き、深く倒すと走り、中央に戻すと止まることを確かめる。実測した中央と最大振幅を基に感度を調整し、浅い入力が残ること、深い入力で最大に届くこと、斜めで早く飽和しないことを再確認する。USB再接続後に軸やボタンの入力が残らないことも確認する。
+### PowerA版の検証経緯
 
-USBでこの3段階を確認した結果を基に、BLEゲームパッドの試作に進むか判断する。
+**ボタン確認の途中結果。** PowerA版のiPhone診断ログ（約24.7秒）で7入力の単独押下と解放を記録した。指定の操作順と照合すると、N64のA・Bは順に `Button B`・`Button A`、Zは `Left Trigger`、STARTは `Button Menu`、L・Rは左右の `Shoulder` に対応した。C上の予定位置では `Button X` を記録した。全記録でスティックは中央だった。
+
+2回目（約12.8秒）は、指定順でC左・C右に相当する位置で `Button X`・`Right Trigger` の押下と解放を記録した。十字キーは上（Y=+1）→下（Y=−1）→左（X=−1）→右（X=+1）と変化し、最後は中央に戻った。左から右の間に中立のサンプルはなかった。左右スティックは全サンプルで中央だった。
+
+3回目はC上→C左→C上に絞って再測定した。iPhoneでは3.77秒に `Button Y`、4.97秒に `Button X`、6.38秒に再び `Button Y` が押され、毎回全ボタン解放に戻った。C上は `Button Y`、C左は `Button X` として個別に識別できる。
+
+ビット8の版でiPhone診断により14入力中13入力の対応を確認した。残るC下は、押すとSafariが開くとの利用者報告があり、操作を省いた。この試験時のPowerA版ではC下にSwitchのマイナスを割り当てていた。Safariが開く原因は未特定。
+
+**スティックの追加実測。** 約32.4秒のiPhone診断で、左Xは −0.104 → −0.480、上Yは +0.193 → +0.525、下Yは −0.283 → −0.552 と、浅く倒したときより深く倒したときの絶対値が大きくなった。各方向の後で (0, 0) に戻った。斜めの代表値 (X, Y) は左上 (−0.364, +0.322)、右上 (+0.434, +0.449)、右下 (+0.217, −0.141)、左下 (−0.398, −0.486)。右上から右下の間は中央のサンプルがなく、最終状態は (0, 0) だった。十字キーと右スティックは全記録で中央を維持した。
+
+**C下の単独試験。** iPhone診断の約5.81秒のログでは、2.61秒で前面状態が `false`、5.41秒で `true` に戻った。記録された各状態の検出台数は1台で、押下を示すボタンはなかった。診断は前面で0.2秒ごとに取得するため、C下の押下・解放と、前面を離れていた間の入力は確認できない。利用者はC下を離した瞬間にSafariが開き、https://games.apple.com に移動することを目視した。Mac向けPowerA定義（機器版0510）でボタン番号を0から数えると、8は `back`、12は `guide`。Appleはホームボタンにゲームを開くアクションを割り当てられると説明しているが、このiPhoneがC下をどの入力として処理したかは未確定。[Appleのコントローラ設定](https://support.apple.com/ja-jp/111099)
+
+**MacでのC下のUSB実測。** 同じPowerA版の8バイト入力レポートを取得した。C下の単独押し2回とも、押すと `00 01 08 80 80 80 80 00`、離すと `00 00 08 80 80 80 80 00` になった。押下時間は約0.99秒と1.14秒。変化はボタンビット8のみで、十字キーとスティックは中立だった。同じ試験中にMacでApple Gamesアプリが開き、利用者の画面に「Apple Gamesへようこそ」と表示された。Macでの起動が押下時か解放時かは未確認。
+
+**C下の比較版。** 環境 `m5stack-sticks3-n64-switch-powera` のC下を、右スティック押し込み（ビット11）に変更して実機に書き込み、ハッシュ照合を完了した。MacでC下を単独で2回押したところ、どちらもUSBレポートのボタンマスクは `0x0000 → 0x0800 → 0x0000` と変化した。十字キーとスティックは中立を保ち、利用者はApple Gamesが開かなかったことを確認した。
+
+**iPhoneでのC下の確認。** ビット11の版では、開始7.25秒で `Right Thumbstick Button` が押下状態（値1）になり、7.85秒で解放状態（値0）に戻った。約9.65秒のログに残った押下・解放は1組。全イベントで診断アプリは前面にあり、十字キーと両スティックは中立だった。利用者もSafariが開かなかったことを確認した。先に確認した13入力と合わせ、全14入力のiPhone側の対応が判明した。
+
+**Deltaの設定画面で判明した制約。** 利用者の画面と一致する公開実装では、左列は外部コントローラーの入力、各行のメニューは割り当て先のN64操作である。C下はメニューの候補に含まれる。右スティックは4方向の行だけで、押し込み（R3）の行はない。この画面でビット11をC下に割り当てる手順は使えない。PowerA版の出力を変更し、物理C下の押下中はUSBレポートの右スティックYを255（下端）、解放時は128（中央）とする。C下によるボタンビットの出力はない。DeltaのN64標準割り当ては右スティック下をC下に対応付けている。ホスト上で14入力の全組み合わせについてC下の押下・解放と同時入力を確認した。PowerA版をM5StickS3に書き込み、ハッシュ照合に成功した。[Deltaの設定画面の実装](https://github.com/rileytestut/Delta/blob/8d768919b1fb6bf99ec2899b6e8e0146a8268637/Delta/Settings/Controllers/ControlsEditorView.swift)・[N64の標準割り当て](https://github.com/rileytestut/N64DeltaCore/blob/56aefef59d947edbf2eb34b0a0288d751b006f30/N64DeltaCore/Standard.deltamapping)
+
+**N64版スマブラでの確認。** C下のみを右スティックにしたPowerA版で物理C下だけを1回押すとキャラがジャンプし、離した後もDeltaのゲーム画面に留まった。同じ試験でC左はポーズ、C上・C右は利用者の表現で「カード操作」になった。この結果を受けて、以下の標準設定向けの出力に変更した。
+
+**Delta標準設定向けのPowerA版。** C上下左右を右スティックの各方向へ割り当て、物理A・BはiOSの同名ボタンになるようUSBのビット1・2にそれぞれ割り当てた。ZはL2、L・RはL1・R1、STARTはButton MenuからDeltaのStartに対応する。十字キーと左スティックは独立して送る。Cボタンの隣り合う2方向は斜めになり、同じ軸の逆方向を同時に押すとその軸は中央になる。利用者がDeltaのN64標準設定で初代スマブラを操作し、C上下左右はそれぞれ単独でジャンプ、Aは通常攻撃、Bは必殺ワザ、STARTはポーズになることを確認した。[Deltaの外部コントローラー入力処理](https://github.com/rileytestut/DeltaCore/blob/2b87c070e1feff5905d1f8f32cf539671b1e2436/DeltaCore/Game%20Controllers/MFi/MFiGameController.swift)・[N64の標準割り当て](https://github.com/rileytestut/N64DeltaCore/blob/56aefef59d947edbf2eb34b0a0288d751b006f30/N64DeltaCore/Standard.deltamapping)
+
+**地上でのしゃがみと左スティックの補正。** 旧版ではポーズ中の視点は上下左右に動いたが、地上で下を保持してもしゃがまなかった。以前の診断で記録した深い下入力 −0.552 は、DeltaのN64コアで80倍すると約−44に相当する。初代スマブラの解析コードの通常しゃがみ開始条件はYが−55以下で、今回の挙動は入力幅の不足と整合する。この換算は過去の別試験の値に基づく推定。[Deltaの軸変換](https://github.com/rileytestut/N64DeltaCore/blob/56aefef59d947edbf2eb34b0a0288d751b006f30/N64DeltaCore/Bridge/N64EmulatorBridge.m#L150)・[しゃがみの開始条件](https://github.com/VetriTheRetri/ssb-decomp-re/blob/572a747d8171137718fad472c5d7473dc7309ffd/src/ft/ftcommon/ftcommonsquat.c#L158)・[判定定数](https://github.com/VetriTheRetri/ssb-decomp-re/blob/572a747d8171137718fad472c5d7473dc7309ffd/src/ft/ftcommon.h#L129)
+
+補正版ではPowerA版の左スティックX/YについてJoybusの±80をUSBの両端に合わせ、中央は128、中間は線形、範囲外は端点に固定する。利用者がDeltaの標準設定で初代スマブラを操作し、地上で真下に倒して保持するとしゃがみ、離すと立ち上がること、横に浅く倒すとゆっくり歩けることを確認した。
+
+USB版の結果がそろった時点で、BLEゲームパッドに進むか判断する。
+
+### 初期の汎用HID試作
+
+`m5stack-sticks3-n64-gamepad` はUSBシリアルとHIDゲームパッドの複合デバイス。Joybusから読み取った符号付きX/Yをキーボード用の方向変換の前に取り出し、Arduino Core 2.0.17の `USBHIDGamepad::send(...)` で左スティックX/Y、独立した十字キー、10ボタン（A・B・Z・L・R・START・C上下左右）を1つのレポートで送る。
 
 ### MacでのUSB実機確認結果
 
@@ -108,11 +142,31 @@ Macは試作機をUSBゲームパッドとして認識した。右への浅い�
 | `gamepad-dpad-home-class0` | デバイスクラスを EF/02/01 → 00/00/00 に変更 | 2,000／2,000 | 0台 |
 | `switch-wired` | Switch有線・Pokkén互換（0F0D:0092） | 2,000／2,000 | 1台 |
 | `switch-horipad` | 同じSwitch有線版のPIDを00C1に変更 | 3,000／3,000 | 0台 |
+| `switch-powera` | PowerA Wired互換（20D6:A711、機器版0510） | 未記録 | 1台（左スティックあり） |
 
 **Deltaで確認できた範囲。** Pokkén互換版は `N64 Switch Wired` として検出された。診断ログにはN64のBが `Button B`、十字キー右が `Direction Pad Right` として記録され、どちらも解放を確認した。本人がDeltaのプレイヤー一覧で選択し、N64用の割り当てと実ゲームでの反応を両入力について確認した。他のボタンはこの試験の対象外。iOSのプロファイルは `GCGamepad`（`extended_profile: false`）で、方向軸は十字キーのみだった。スティックを浅く・深く倒した操作は診断ログに現れなかった。
 
 **HORIPAD比較の結論。** 書き込んだファーム内の86バイトのHID記述子はPokkén互換版の実機から読み取ったものと一致し、Macで新しいPIDも確認した。HORIPAD比較版の実機から記述子を再取得する検証は未完了。iPhoneでは `mounts:3` のまま `Try` と `OK` が6,000から9,000へ増え、検出は0台のままだった。この構成でPIDだけを変更しても左スティックの検証には進めなかった。実物のHORIPADは今回の試験対象に含まれない。
 
-**次の判定。** iPhone有線対応の市販コントローラーを同じ診断アプリで測り、独立した左スティック軸と、中央→浅い傾き→深い傾き→中央の値を記録する。その結果を基準に試作機でアナログ入力を確認し、Deltaでゲーム内の操作量を比較する。
+**市販品到着後の対照試験。** iPhone有線対応の市販コントローラーを同じ診断アプリで測り、独立した左スティック軸と、中央→浅い傾き→深い傾き→中央の値を記録する。試作機と同じ操作で軸の範囲やゲーム内の操作量を比較するための追加試験とする。
 
 SFC向けUIAPduino試作の先例は、ワークスペース内の `snes-controller-uiapduino`、ブランチ `feature/usb-gamepad` の `docs/development/gamepad-status.md` にある。D-pad＋Home版はMacのGameControllerで入力できたが、iPadのDeltaには表示されなかった。今回の比較には同リポジトリの診断アプリをiPhoneに導入して使用した。
+
+### PowerA有線互換版での左スティック診断
+
+Mac向けに配布されたAppleの機種別定義と、iOS 26.6.2で取得した診断ログを照合した。Pokkén（`0F0D:0092`、機器版 `0100`）の定義はボタンと十字キーを公開し、ログの入力項目と一致した。調べた2つの対応表ではHORIPAD（`0F0D:00C1`）の登録は見つからなかった。iPhoneが実際に使った定義ファイルは未取得。[Apple配布の機種別定義（ZIP）](https://updates.cdn-apple.com/MobileAssets2026/patches/122-12615/905C6A9E-E102-45F2-8576-3CA277DDCE24/com_apple_MobileAsset_GameController_DB1/89e4d07966f94aa3dfbb1a893ab9b79e1a0ae471.zip)
+
+PowerA Wiredの項目は `20D6:A711` と `bcdDevice=0510` を照合し、第1・第2アナログ軸を `Left Thumbstick` に対応付ける。同じVID/PIDには機器版 `0200` の別項目もある。実機の入力報告では十字キーがバイト2、左X/Yが3・4、右X/Yが5・6（先頭は0）で、既存の8バイト送信形式と一致する。初回のPowerA比較ではPokkén版の識別子3項目を変更し、レポートと軸変換を共通にして調べた。[Nintendontでの実機報告](https://github.com/FIX94/Nintendont/issues/1229)・[Adafruitの自作テスター](https://adafruit-playground.com/u/SamBlenny/pages/fruit-jam-gamepad-tester)
+
+**Macでの実測。** 比較版を書き込み、実機から VID/PID `20D6:A711`、`bcdDevice=0510` を取得した。HID記述子86バイトはPokkén版の実機記録と一致。MacのGameControllerは `N64 Switch Wired` の `physicalInputProfile.dpads` に `Direction Pad`、`Left Thumbstick`、`Right Thumbstick` を公開した。
+
+**iPhoneでの判定手順**
+
+1. ほかのコントローラーを外し、診断アプリを前面にして基板を接続する。対象機の `dpads` に `Left Thumbstick` があるか記録する。0台なら液晶の `USB`・`mounts`・`Try`・`OK` を5秒間隔で2回記録する。
+2. スティックを中央にして記録をリセットし、十字キーに触れず右に浅く1秒、深く1秒、中央で1秒保持して「結果をコピー」する。左Xが同じ向きに2段階で増え、中央付近に戻り、十字キーが中立であることを確認する。
+
+**軸の補正前のiPhone実測。** iOS 26.6.2で `N64 Switch Wired` を1台検出し、`GCExtendedGamepad` に独立した `Left Thumbstick` が現れた。右への操作で左Xは開始時0、3.31秒で+0.202（浅い）、5.71秒で+0.519（深い）、7.66秒で0（中央復帰）となった。十字キーと右スティックは全8イベントでX/Yともに0だった。
+
+**Deltaでの実ゲーム確認。** PowerA互換版を接続し、右に浅く倒す → 深く倒す → 中央に戻す操作をユーザーが実施した。浅い入力と深い入力でゲーム内の操作量が変わり、中央に戻すと停止することを確認した。
+
+**補正前の軸値と割り当ての参考。** 以前のN64実測値 +39／+75 はUSB値167／203に相当し、PowerA定義の式では右に約0.31／0.59となる。Deltaの公開コードでは手動割り当ての受付条件は `value > 0.9`。標準割り当てには左スティックからN64アナログへの経路がある。[Deltaの割り当て受付処理](https://github.com/rileytestut/Delta/blob/8d768919b1fb6bf99ec2899b6e8e0146a8268637/Delta/Settings/Controllers/ControllerInputsViewController.swift#L589)・[N64の標準割り当て](https://github.com/rileytestut/N64DeltaCore/blob/56aefef59d947edbf2eb34b0a0288d751b006f30/N64DeltaCore/Standard.deltamapping)

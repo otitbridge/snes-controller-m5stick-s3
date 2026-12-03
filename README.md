@@ -35,9 +35,24 @@ pio device monitor -e m5stack-sticks3-n64
 
 ### USBゲームパッド試作版
 
-**iPhoneのDeltaでデジタル入力を確認できた環境は `m5stack-sticks3-n64-switch-wired`（Pokkén互換版）です。** DeltaでN64のBと十字キー右を割り当て、実ゲームで両方の反応を確認しました。iOSが公開した方向軸は十字キーのみで、N64スティックの傾きによるゲーム操作は未達です。
+iPhoneのDeltaでN64スティックの倒し具合を使うには、PowerA互換版を書き込みます。
 
-Macでスティックの浅い傾きと深い傾きを確認するには、汎用HID版 `m5stack-sticks3-n64-gamepad` を使います。各環境は `pio run -e <環境名> -t upload` で書き込めます。最新のHORIPAD比較版はiPhoneの診断で0台でした。[構成別の実機結果](docs/n64-implementation-plan.md#iphoneでのusb比較結果)
+```sh
+pio run -e m5stack-sticks3-n64-switch-powera -t upload
+```
+
+M5StickS3をiPhoneにUSB接続し、Deltaの「Settings → Controllers → Player 1」で `N64 Switch Wired` を選びます。Nintendo 64の割り当ては `Default` を使います。以前に手動で変更した行があれば、その行を `Default` に戻して保存してください。
+
+| N64の入力 | PowerA互換版で送る入力 |
+| --- | --- |
+| 3Dスティック／十字キー | 左スティック／独立した十字キー |
+| C上・下・左・右 | 右スティックの上・下・左・右 |
+| A・B／START | A・B／スタート |
+| Z／L・R | 左トリガー／左右のショルダー |
+
+iPhone 17（iOS 26.6.2）のDelta標準設定で、初代スマブラのC各方向でジャンプ、Aで通常攻撃、Bで必殺ワザ、STARTでポーズを確認しました。スティックの補正後は、浅く横に倒すとゆっくり歩き、真下に倒すとしゃがみ、離すと立ち上がります。[実機での確認結果と残件](docs/n64-implementation-plan.md#powera版の次の実機確認)
+
+比較用のPokkén互換版 `m5stack-sticks3-n64-switch-wired` では、DeltaでBと十字キー右を確認しました。汎用HID版 `m5stack-sticks3-n64-gamepad` では、Macでスティック4方向の浅い傾きと深い傾きを測定しました。[構成別の実機結果](docs/n64-implementation-plan.md#iphoneでのusb比較結果)
 
 N64応答のデコードとHID同期の回帰テストはホスト上で実行できます。
 
